@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 테마 아이콘용 한 색 그림. 도토리는 말풍선에 뚫린 구멍이다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M37.26,26.1 H70.74 A11.16,11.16,0,0,1,81.9,37.26 V59.58 A11.16,11.16,0,0,1,70.74,70.74 H50.28 L37.26,82.83 V70.74 A11.16,11.16,0,0,1,26.1,59.58 V37.26 A11.16,11.16,0,0,1,37.26,26.1 Z M41.91,45.63 A12.09,9.3,0,0,1,66.09,45.63 Z M53.91,32.14 H54.09 A1.4,1.4,0,0,1,55.49,33.54 V36.33 A1.4,1.4,0,0,1,54.09,37.72 H53.91 A1.4,1.4,0,0,1,52.51,36.33 V33.54 A1.4,1.4,0,0,1,53.91,32.14 Z M43.77,48.88 H64.23 Q64.23,59.58,54,65.16 Q43.77,59.58,43.77,48.88 Z" />
+</vector>

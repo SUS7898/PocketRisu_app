@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Speech bubble with a small "pocket" notch. -->
+<!-- 말풍선 안의 도토리 (risu = 다람쥐). 가운데 66dp 원 안에 들어온다. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#F2F4F8"
-        android:pathData="M30,32 H78 A8,8 0 0 1 86,40 V62 A8,8 0 0 1 78,70 H52 L40,80 V70 H30 A8,8 0 0 1 22,62 V40 A8,8 0 0 1 30,32 Z" />
-    <path
-        android:fillColor="#1F2430"
-        android:pathData="M38,45 H70 V49 H38 Z M38,54 H62 V58 H38 Z" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M37.26,26.1 H70.74 A11.16,11.16,0,0,1,81.9,37.26 V59.58 A11.16,11.16,0,0,1,70.74,70.74 H50.28 L37.26,82.83 V70.74 A11.16,11.16,0,0,1,26.1,59.58 V37.26 A11.16,11.16,0,0,1,37.26,26.1 Z" />
+    <path android:fillColor="#7C2D12"
+        android:pathData="M41.91,45.63 A12.09,9.3,0,0,1,66.09,45.63 Z M53.91,32.14 H54.09 A1.4,1.4,0,0,1,55.49,33.54 V36.33 A1.4,1.4,0,0,1,54.09,37.72 H53.91 A1.4,1.4,0,0,1,52.51,36.33 V33.54 A1.4,1.4,0,0,1,53.91,32.14 Z" />
+    <path android:fillColor="#F97316"
+        android:pathData="M43.77,48.88 H64.23 Q64.23,59.58,54,65.16 Q43.77,59.58,43.77,48.88 Z" />
 </vector>

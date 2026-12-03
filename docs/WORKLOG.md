@@ -238,7 +238,21 @@
 | `UPSTREAM_DIR=<scratch> PNPM=pnpm bash scripts/build-frontend.sh` | patches applied: 7, bundle 245 files 72,079KB, `upstreamVersion 1.18.0` |
 | `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` | BUILD SUCCESSFUL, `bundled UI upstream v1.18.0` |
 
+### 런처 아이콘 교체 (12/03)
+- 사용자 요청: "앱은 아이콘이 동일하니깐 헷갈리니 다각도로 검토해서 아이콘등을 넣어줘". 같은 기기의 앱 셋이 모두 '어두운 남색 바탕 + 흰 종이 모양 + 줄 두세 개'라 홈 화면에서 헷갈렸다.
+- 새 그림: 주황 바탕(`ic_launcher_background` `#1F2430` → `#F97316`)에 흰 말풍선, 그 안에 도토리(risu = 다람쥐). 줄 무늬를 없애 다른 앱과 윤곽이 겹치지 않게 했다.
+- 테마 아이콘(안드로이드 13+)용 한 색 그림 `ic_launcher_monochrome.xml` 추가, `mipmap-anydpi-v26/ic_launcher*.xml` 에 `<monochrome>` 연결 — 린트 `MonochromeLauncherIcon` 경고가 없어진다.
+- 그림은 가운데 66dp 원 안에 들어온다. 64·40px 로 줄인 그림, 원·둥근 네모 자르기, 한 색·흑백 그림을 나란히 놓고 견줬다(실기기 아님).
+- 겪은 것: 첫 빌드가 `drawable/ic_launcher_foreground not found` 로 실패. `build/intermediates/merged_res/debug/drawable_ic_launcher_foreground.xml.flat` 이 12바이트 자리표시 파일로 바뀌어 있었다(동기화 폴더). `--rerun-tasks` 로 자원 단계를 새로 돌려 해결.
+
+| 명령 | 결과 |
+|---|---|
+| `.\gradlew.bat :app:lintDebug :app:assembleDebug` (1차) | 실패 — `processDebugResources`: `drawable/ic_launcher_foreground not found` (위의 자리표시 파일) |
+| `.\gradlew.bat :app:mergeDebugResources :app:processDebugResources --rerun-tasks` | BUILD SUCCESSFUL |
+| `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` | BUILD SUCCESSFUL, 린트 0 errors, 24 warnings, `app-debug.apk` 생성 |
+
 ### 미검증 / 다음
+- 새 아이콘: 실기기 홈 화면·앱 서랍에서 모양(원·둥근 네모)과 테마 아이콘(배경화면 색 따르기)이 제대로 보이는지. 빌드로만 확인했다.
 - v1.18.0 nightly: `mode=bundled v1.18.0`. 삽화 생성 직후 `I/Intercept asset inlay/ …` 줄이 따라 나오고 이미지가 바로 보이는지(T-22). 오류 시 `Sourcemap fetch timed out`이 더는 없는지(T-23).
 - 계측 2차(다음 nightly): Rii i4+로 입력창에서 Enter, Ctrl+Enter를 각각 누른 뒤 로그 저장 → `I/Key preIme/postIme` 줄과 `[SendKey] keydown/beforeinput` 줄로 위 판독표 적용.
 - 패치 070(개정): 다음 nightly에서 생성 중 Ctrl+Enter → 멈추는지. 안 멈추면 진단 로그의 `console[warning]: [SendKey] keydown while generating …` 줄(ctrl·composing·keyCode 값)과 `[SendKey] stop` 유무로 분기 — 줄 자체가 없으면 keydown이 입력창에 안 닿는 것. 같은 때 화면 Stop 버튼도 눌러 멈추는지 함께 확인. 기존 항목: 태블릿에서 Ctrl+Enter로 보낸 뒤 생성 중 Ctrl+Enter 한 번 더 → Stop 버튼을 누른 것처럼 멈추는지. 전체화면 작성기에서 Ctrl+Enter 전송. 한글 조합 중이면 첫 Enter가 조합 확정에 쓰이는 건 IME 동작(PC와 동일).

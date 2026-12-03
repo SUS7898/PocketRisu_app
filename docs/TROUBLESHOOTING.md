@@ -231,6 +231,12 @@
 - 해결: 번들 모드에서 번들에 없는 `*.map` 요청은 `BundleServer`가 즉시 404로 응답. 오류 메시지는 기호화 없이 바로 기록된다(기능 영향 없음). 서버 UI 모드에서는 서버의 맵이 그대로 쓰인다.
 - 참고: `[bootstrap] account import status failed: [object DOMException]`은 v1.16부터 생긴 계정 가져오기 상태 요청(30초 기한)이 서버 부팅·정지 중에 시간을 넘긴 것. 화면 진행을 막지는 않는다.
 
+## T-24. 로컬 빌드가 `AAPT: error: resource drawable/… not found` 로 실패 (파일은 멀쩡히 있음)
+- 발생: 2026-12-03 런처 아이콘을 바꾼 뒤 `:app:processDebugResources`. `ic_launcher_foreground.xml` 은 있는데 못 찾는다고 한다.
+- 원인: 저장소가 Synology Drive 동기화 폴더 안에 있어 `app/build/intermediates/merged_res/debug/` 의 `.flat` 파일이 12바이트 자리표시 파일로 바뀌었다. Gradle 은 그 단계를 UP-TO-DATE 로 보고 다시 만들지 않는다.
+- 해결: `.\gradlew.bat :app:mergeDebugResources :app:processDebugResources --rerun-tasks` 로 자원 단계를 새로 돌린다. 되풀이되면 `app/build` 를 지우고 다시 빌드.
+- 참고: aapt2 를 직접 돌리면(`aapt2 compile --dir …`) 한글 경로를 못 연다 — 이 저장소에서는 Gradle 로만 확인한다.
+
 ## T-8. 자체 업데이트가 `INSTALL_FAILED_ABORTED: Self update is blocked by unknown source package`로 실패
 - 발생: 2026-10-16 14:58, S26 Ultra(One UI, Android 17), dev.2 → dev.4 첫 시도. 두 번째 시도는 성공.
 - 원인: `SessionParams.setRequireUserAction(USER_ACTION_NOT_REQUIRED)`를 요청하면 One UI가 "알 수 없는 출처" 패키지의 자체 업데이트를 세션 단계에서 거부함(사용자 확인 창이 뜬 뒤 0.8초 만에 ABORTED).
