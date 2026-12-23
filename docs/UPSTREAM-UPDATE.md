@@ -92,6 +92,11 @@ PocketRisu 릴리스 공지
 
 순서가 바뀌어(NAS 먼저) 서버 UI로 떠도 앱은 동작한다. 캐시 기능이 자동 비활성됐다면 진단 화면에 `W/Intercept … disabled (decode failed)` 로 남는다.
 
+### 패치 080·090을 다시 맞출 때 (2026-12-24)
+- 080은 `Chats.svelte`가 메시지를 새로 만드는 방식(`updateChatBody`, `x-hashed`)과 `flex-col-reverse`, `data-chat-index`에 기댄다. 이 중 하나가 바뀌면 적용은 돼도 동작이 틀릴 수 있으니, 중간을 읽는 중에 새 답변과 삽화를 넣어 본다.
+- 080은 upstream이 스크롤 위치 유지를 직접 고치면 뺀다. 둘이 같이 움직이면 두 번 보정된다.
+- 090은 upstream이 `updateInteraction`을 따르게 되면 `changeChar` 쪽 한 줄만 남긴다. 메시지를 보낼 때 `lastInteraction`을 바꾸는 코드(`process/index.svelte.ts`)가 남아 있는지도 확인한다.
+
 ## 5. 검증 이력
 
 | 서버 버전 | 앱 버전 | 계약 변경 | 조치 | 확인일 |

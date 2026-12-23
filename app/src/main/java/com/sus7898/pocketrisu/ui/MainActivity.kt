@@ -309,6 +309,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        TimingBridge.flush() // before diagnostics or another app takes over, so an export has it
+        super.onPause()
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(healthCheck)
         if (isFinishing) {
@@ -398,6 +403,7 @@ class MainActivity : AppCompatActivity() {
         wv.webChromeClient = ShellWebChromeClient(this)
         DownloadBridge.install(wv, base)
         ClipboardBridge.install(wv, base)
+        TimingBridge.install(wv, base)
         wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             if (url.startsWith("blob:")) {
                 DownloadBridge.requestBlob(wv, url, mimeType)

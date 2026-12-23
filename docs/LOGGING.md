@@ -18,7 +18,7 @@
 
 ## 2. 태그 = 모듈
 
-`App` `Shell` `Setup` `Intercept` `Cache` `Prefetch` `RisuSave` `Export` `Update` `Lock` `Gen` `Net` `Diag`
+`App` `Shell` `Setup` `Intercept` `Cache` `Prefetch` `RisuSave` `Export` `Update` `Lock` `Gen` `Net` `Diag` `Timing`
 
 ## 3. 마스킹 — 기록 시점에 적용
 
@@ -36,6 +36,8 @@
 | 이미지/에셋 키(hex) | 민감 아님. 앞 12자만 기록해 길이 절약 | `asset 696e6c61792f…` |
 
 ID(`chaId`, `chat.id`, inlay id)는 그 자체로는 내용을 드러내지 않으므로 기록한다. 캐시 키 대조·문제 재현에 필요하다.
+
+`Timing`은 페이지가 보낸 경로와 숫자만 받는다. 쿼리는 페이지에서 버리고, 경로는 정해진 단어만 남긴다. 채팅·작업 아이디는 앞 8자, 에셋 키는 앞 12자만(`/`가 없는 키는 24자까지) 적고 나머지 아이디와 파일 이름은 버린다(`RequestTiming`).
 
 ## 4. 저장
 
@@ -71,4 +73,7 @@ exported: 2026-10-16T13:45:00+09:00
 | 홈 100MB를 다시 받았나 | `I/Cache db.bin etag=... hit=304` vs `miss=200 bytes=...` (마일스톤 2부터) |
 | 삽화가 캐시에서 나왔나 | `I/Cache asset hit ...` / `miss ...` 와 세션 요약 `hit=118 miss=12` |
 | 채팅이 왜 안 열렸나 | `W/Intercept chat-content first-byte timeout 8000ms → cache fallback` / `E/...` |
+| 어떤 요청이 느렸나 | `I/Timing slow <경로> status=… total=… queue=… conn=… first=… start=…` (3초 이상, 1분에 경로마다 5줄까지) |
+| 느린 것이 브라우저인가 서버인가 | 위 줄에서 `queue`(WebView 안에서 연결을 기다린 시간)가 크면 브라우저, `first`(첫 응답까지)만 크면 서버나 회선, 같은 때 `slow page-busy`가 있으면 페이지 스크립트 |
+| 평소 응답 시간은 | `I/Timing 60s n=… slow=… busy=<멈춘 횟수>/<최장> \| <경로> n=… cached=<캐시에서 나온 수> avg=… max=… <크기>` (요청이 있을 때 1분마다, 앱을 벗어날 때도) |
 | 업데이트가 왜 안 됐나 | `E/Update sha256 mismatch` / `E/Update signer mismatch` |

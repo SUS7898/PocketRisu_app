@@ -1,0 +1,218 @@
+diff --git a/src/lib/ChatScreens/Chats.svelte b/src/lib/ChatScreens/Chats.svelte
+index 0ded595..d0f5b08 100644
+--- a/src/lib/ChatScreens/Chats.svelte
++++ b/src/lib/ChatScreens/Chats.svelte
+@@ -1,6 +1,6 @@
+ <script lang="ts">
+     import type { character, Message, StreamingDisplayOptimizationMode } from 'src/ts/storage/database.svelte';
+-    import { mount, onDestroy, unmount } from 'svelte';
++    import { mount, onDestroy, onMount, unmount } from 'svelte';
+     import Chat from './Chat.svelte';
+     import { getCharImage } from 'src/ts/characters';
+     import { createSimpleCharacter, DBState, selectedCharID, ReloadChatPointer } from 'src/ts/stores.svelte';
+@@ -219,14 +219,16 @@
+         mountInstances.clear();
+     })
+ 
++    const AT_BOTTOM_PX = 150;
++
+     function checkIfAtBottom() {
+         if (!chatBody || !chatBody.parentElement) return true;
+         const sc = chatBody.parentElement;
+         const lastEl = chatBody.firstElementChild;
+         if (!lastEl) return true;
+-        const rect = lastEl.getBoundingClientRect();
+-        const scRect = sc.getBoundingClientRect();
+-        return rect.top <= scRect.bottom + 100;
++        // [PocketRisuApp 080] flex-col-reverse: 0 is the bottom. "The last message is partly visible"
++        // counted as bottom, so reading the middle of a long reply got yanked to the next one.
++        return sc.scrollTop > -AT_BOTTOM_PX;
+     }
+ 
+     function scrollLatestIntoChatScreen() {
+@@ -243,15 +245,169 @@
+         scrollLatestIntoChatScreen();
+     }
+ 
++    // [PocketRisuApp 080] Keep the reading position when messages are added or re-mounted (text
++    // changed: illustration inserted, trigger edit, streaming chunk). A re-mounted node was the
++    // browser's scroll anchor, so without this the view jumps. We remember the block at the top of
++    // the screen and keep putting it back for as long as the new nodes render.
++    type HoldPoint = { idx: string, text: string, nth: number, offset: number, msgOffset: number, height: number };
++    let activeHold: { point: HoldPoint, message: HTMLElement, fromBottom: () => boolean, track: () => void, end: () => void } | null = null;
++    let lastInputAt = 0; // any press, wheel or key: cancels a pending auto-scroll
++    let wasStreaming = false;
++    let previousLast: { id?: string, swipe: string } | null = null;
++    let restingTop: number | null = null; // where a hold that began at the bottom left the view
++
++    const messageAt = (idx: string) => (Array.from(chatBody.children) as HTMLElement[]).find(e => e.querySelector(`[data-chat-index="${idx}"]`));
++    const textBlocks = (root: Element) => Array.from(root.querySelectorAll<HTMLElement>('p,li,pre,blockquote,h1,h2,h3,h4,h5,h6'));
++
++    function captureHold(): HoldPoint | null {
++        const sc = chatBody?.parentElement;
++        if(!sc) return null;
++        const top = sc.getBoundingClientRect().top;
++        for(const m of Array.from(chatBody.children) as HTMLElement[]){
++            const r = m.getBoundingClientRect();
++            if(r.top > top + 1 || r.bottom <= top + 1) continue;
++            const idx = m.querySelector('[data-chat-index]')?.getAttribute('data-chat-index');
++            if(!idx) return null;
++            const all = textBlocks(m);
++            // Prefer a block that starts on screen: an illustration often lands right below the one
++            // that is only half visible at the top edge, and would push the text being read away.
++            const visible = all.filter(e => (e.textContent ?? '').trim().length > 3 && e.getBoundingClientRect().bottom > top + 1);
++            const b = visible.find(e => { const y = e.getBoundingClientRect().top; return y >= top && y < top + sc.clientHeight / 2; }) ?? visible[0];
++            const text = b?.textContent ?? '';
++            return {
++                idx, text,
++                nth: b ? all.filter(e => e.textContent === text).indexOf(b) : 0,
++                offset: b ? b.getBoundingClientRect().top - top : 0,
++                msgOffset: r.top - top,
++                height: r.height,
++            };
++        }
++        return null;
++    }
++
++    // Chat fills in its text asynchronously. The translation spinner has only a <style>, which is not text.
++    // (innerText would skip it too, but forces a layout in the middle of a finger scroll.)
++    const textOf = (m: Element | null) => m?.querySelector<HTMLElement>('.chattext') ?? null;
++    const isFilled = (text: HTMLElement | null) => !text || !!text.querySelector('img')
++        || !!text.textContent?.replace(text.querySelector('style')?.textContent ?? '', '').trim();
++
++    // Keep the old height until the text is there, so the view doesn't collapse.
++    // Released in a later frame: resizing inside a ResizeObserver callback raises a window error event,
++    // which PocketRisu shows as a blocking dialog.
++    function keepHeight(m: HTMLElement, height: number) {
++        const text = textOf(m);
++        if(isFilled(text)) return;
++        m.style.minHeight = height + 'px';
++        const release = () => {
++            observer.disconnect();
++            clearTimeout(timer);
++            requestAnimationFrame(() => { m.style.minHeight = ''; });
++        };
++        // Not a ResizeObserver: .chattext is an inline span, which never reports a size.
++        const observer = new MutationObserver(() => { if(isFilled(text)) release(); });
++        const timer = setTimeout(release, 5000);
++        observer.observe(text, { childList: true, subtree: true, characterData: true });
++    }
++
++    function applyHold(point: HoldPoint, remounted: boolean, fromBottom: boolean) {
++        activeHold?.end();
++        const sc = chatBody.parentElement;
++        const m = messageAt(point.idx);
++        if(!sc || !m) return;
++        // Whoever moves the view (finger, fling, scrollbar, jump to a bookmark) leaves scrollTop somewhere
++        // we did not put it: move the point along, so rendering never pulls the user back. Shrinking
++        // content clamps scrollTop too; that is not a move, so compare with what the height allows.
++        let expected = 0;
++        const track = () => {
++            const moved = sc.scrollTop - Math.max(expected, sc.clientHeight - sc.scrollHeight);
++            point.offset -= moved;
++            point.msgOffset -= moved;
++            expected = sc.scrollTop;
++            if(Math.abs(moved) > 2) fromBottom = false;
++            // The held text left the screen: the browser's own anchoring is better from here on.
++            const y = point.text ? point.offset : point.msgOffset + point.height;
++            if(moved && (y < -sc.clientHeight / 2 || point.offset > sc.clientHeight)) end();
++        };
++        const place = () => {
++            if(!m.isConnected) return end(); // chat switched or replaced again
++            const same = point.text ? textBlocks(m).filter(e => e.textContent === point.text) : [];
++            const b = same[point.nth] ?? same[0];
++            const top = sc.getBoundingClientRect().top;
++            const delta = b ? b.getBoundingClientRect().top - top - point.offset : m.getBoundingClientRect().top - top - point.msgOffset;
++            if(Math.abs(delta) >= 1) sc.scrollTop += delta;
++            expected = sc.scrollTop;
++            if(fromBottom) restingTop = expected;
++        };
++        const observer = new ResizeObserver(() => { track(); if(activeHold?.end === end) place(); });
++        const end = () => {
++            observer.disconnect();
++            sc.removeEventListener('scroll', track);
++            clearTimeout(timer);
++            sc.style.overflowAnchor = '';
++            if(activeHold?.end === end) activeHold = null;
++        };
++        const timer = setTimeout(end, 5000); // long enough for a slow tablet to render a long message
++        activeHold = { point, message: m, fromBottom: () => fromBottom, track, end };
++        sc.style.overflowAnchor = 'none';
++        if(remounted) keepHeight(m, point.height);
++        place();
++        sc.addEventListener('scroll', track, { passive: true });
++        observer.observe(chatBody); // any message: a new reply below pushes the text up as it renders
++    }
++
++    onMount(() => {
++        const input = () => { lastInputAt = Date.now(); };
++        const events = ['pointerdown', 'wheel', 'keydown'];
++        events.forEach(e => document.addEventListener(e, input, { passive: true, capture: true }));
++        return () => {
++            events.forEach(e => document.removeEventListener(e, input, { capture: true }));
++            activeHold?.end();
++        };
++    });
++
+     let previousLength = 0;
+     let previousChatRoomId: string | null = null;
+ 
+     $effect(() => {
+         void $ReloadChatPointer; // Make $effect track ReloadChatPointer changes
++        const currentChatRoomId = getCurrentChatRoomId();
++        const added = messages.length > previousLength;
++        const last = messages[messages.length - 1];
++        const chatScreen = chatBody.parentElement;
++        // Illustrations grew below a reply read at the bottom and the user, without scrolling, sends the
++        // next message: they still count as being at the bottom. Not an exact match, because the input box
++        // growing to several lines shifts scrollTop.
++        if(added && last?.role === 'user' && Date.now() - lastInputAt < 1500 && chatScreen && restingTop !== null
++            && Math.abs(chatScreen.scrollTop - restingTop) < chatScreen.clientHeight / 2) chatScreen.scrollTop = 0;
+         const wasAtBottom = checkIfAtBottom();
++        // At the bottom, stay there while text streams in (and for its final render), a message is added,
++        // another swipe is shown, the reply is not rendered yet, or the input box is in use and would scroll away. Otherwise an existing
++        // message changed, e.g. illustrations went into a finished reply: keep the text where it is.
++        const streaming = !!currentCharacter.chats?.[currentCharacter.chatPage]?.isStreaming;
++        const swipe = `${last?.swipeId}/${last?.swipes?.length}`;
++        const swiped = !!last && previousLast?.id === last.chatId && previousLast?.swipe !== swipe;
++        const typing = !DBState.db.fixedChatTextarea && document.activeElement?.tagName === 'TEXTAREA';
++        const unrendered = !activeHold && !isFilled(textOf(chatBody.firstElementChild));
++        const stayAtBottom = wasAtBottom && (added || streaming || wasStreaming || swiped || unrendered || typing);
++        wasStreaming = streaming;
++        previousLast = last ? { id: last.chatId, swipe } : null;
++        const noHold = stayAtBottom || currentChatRoomId !== previousChatRoomId;
++        if(noHold) {
++            activeHold?.end();
++            restingTop = null;
++        }
++        // Replaced again before the last hold settled: keep the original point, not a mid-render one.
++        activeHold?.track();
++        const hold = noHold ? null
++            : activeHold ? { ...activeHold.point, height: Math.max(activeHold.point.height, activeHold.message.offsetHeight) }
++            : captureHold();
++        const before = hold ? Array.from(chatBody.children) : [];
++        const heldElement = hold ? messageAt(hold.idx) : null;
+         updateChatBody()
++        if(hold && (before.length !== chatBody.children.length || before.some(e => !e.isConnected))) {
++            applyHold(hold, !heldElement?.isConnected, activeHold?.fromBottom() ?? wasAtBottom);
++        }
+ 
+-        const currentChatRoomId = getCurrentChatRoomId();
+         const isSameChat = currentChatRoomId === previousChatRoomId;
+ 
+         // Only auto-scroll if it's the same chat and new messages were added
+@@ -259,7 +415,14 @@
+             const lastMsg = messages[messages.length - 1];
+             if(lastMsg && lastMsg.role === 'char' && DBState.db.autoScrollToNewMessage){
+                 if(wasAtBottom || DBState.db.alwaysScrollToNewMessage){
++                    const scheduledAt = Date.now();
+                     setTimeout(() => {
++                        // [PocketRisuApp 080] The user took over or left this chat meanwhile.
++                        if(getCurrentChatRoomId() !== currentChatRoomId) return;
++                        if(lastInputAt > scheduledAt) {
++                            hasNewUnreadMessage = !checkIfAtBottom();
++                            return;
++                        }
+                         scrollLatestIntoChatScreen();
+                     }, 700);
+                 } else {

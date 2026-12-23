@@ -251,7 +251,25 @@
 | `.\gradlew.bat :app:mergeDebugResources :app:processDebugResources --rerun-tasks` | BUILD SUCCESSFUL |
 | `.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` | BUILD SUCCESSFUL, 린트 0 errors, 24 warnings, `app-debug.apk` 생성 |
 
+### 성능·화면 튐 1차 (12/23~24) — 설계 검토 반영
+- 한 일: 패치 080·090, 응답 시간 기록. 설계는 `PERF-PHASE1.md`.
+- 앱: `gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` → `BUILD SUCCESSFUL`, 테스트 28개 실패 0.
+- 번들: `scripts/build-frontend.sh` → 패치 9개 적용. `svelte-check` → 오류 0, 경고 4.
+- 스크롤: 헤드리스 Edge로 32가지(처음 14가지에서 늘림). 처음에는 새 답변과 재생성이 겹치면 6273px 밀렸고(패치가 못 막음), 목록 전체를 지켜보도록 고친 뒤 -1px. 손가락 스크롤은 600px 중 296px만 따라갔다가, 터치를 처음 닿은 요소에서 듣게 고친 뒤 600px 가까이 따라간다.
+- 설계 검토(막음 0, 권장 6): 던지는 중 삽화가 들어가면 한 프레임에 4339px 튀는 것을 확인하고 고쳤다. 손가락을 감지하는 대신, `scrollTop`이 패치가 둔 값과 다르면 기준점을 함께 옮긴다. 첫 수정은 손가락 스크롤 시험이 588 → -7px로 나빠져 버렸다.
+- 짧은 답변 + 삽화: 설계 세션이 전한 사용자 질문으로 찾았다. 맨 아래에서 읽던 글이 2470px 밀리던 것을 0으로 고쳤다.
+- 독립 코드 검토(막음 2, 권장 4): 내용이 짧아지는 교체에서 화면 오류 이벤트가 나는 것, 스와이프 뒤 빈 자리가 남는 것 등을 고치기 전 판에서 재현하고 고쳤다. 글이 늘어나는 시험만 있어서 놓친 문제였다.
+- 재검토(막음 0, 권장 4): 고침이 만든 문제까지 고쳤다. PC는 글을 너무 빨리 그려서 느린 기기의 문제가 안 나온다. 시험 사본에서 그리기를 200ms 늦추자 재현됐다.
+- 응답 시간: 대기와 연결을 나누고, 페이지 멈춤과 캐시 적중을 더했다. 스크립트를 헤드리스 Edge에서 가짜 포트로 돌려 연결 대기, 캐시, 끊김, 페이지 멈춤이 각각 구분되는 것을 확인했다.
+- 측정 실수: DOM 변경과 그리기 사이에 재면 화면에 나오지 않은 상태가 "튐"으로 잡힌다. 화면 밖으로 나간 문단을 재도 숫자가 틀어진다. 보이는 문단을 프레임마다 다시 골라 재야 한다.
+- 시험 도구에서 배운 것: 숨은 브라우저 창은 프레임이 0회라 채팅이 "로딩 중"에 머문다. 스크롤 시험은 헤드리스 Edge로 한다. `Input.synthesizeScrollGesture`는 먹지 않아 `dispatchTouchEvent`를 썼다.
+- 저장: 캐릭터를 네 번 바꾸는 동안 원본은 채팅 저장과 `lastInteraction` 패치가 매번 나갔고, 패치는 38바이트 빈 요청만 나갔다.
+- 역할: 이 작업부터 설계는 "PocketRisu 모델 응답 지연 문제" 세션, 구현·검사는 "poketrisu" 세션이 맡는다(사용자 지시).
+
 ### 미검증 / 다음
+- 1차 실기기: 중간을 읽는 중 답변·삽화가 와도 자리가 유지되는지(분할 화면 포함), 캐릭터만 바꿀 때 `POST chat-content save`가 없는지, `I/Timing` 줄이 실제 WebView에서 나오는지.
+- 1차 실기기에서 함께 볼 것: 붙잡는 5초 안에 키보드를 열거나 메시지 이동 버튼을 눌렀을 때의 움직임.
+- 1차 남은 의문: 실제 Lightboard 리롤, 채팅 맨 위로 가는 현상, 11/26의 약 95초 멈춤 3회 원인, NAS·태블릿 실측.
 - 새 아이콘: 실기기 홈 화면·앱 서랍에서 모양(원·둥근 네모)과 테마 아이콘(배경화면 색 따르기)이 제대로 보이는지. 빌드로만 확인했다.
 - v1.18.0 nightly: `mode=bundled v1.18.0`. 삽화 생성 직후 `I/Intercept asset inlay/ …` 줄이 따라 나오고 이미지가 바로 보이는지(T-22). 오류 시 `Sourcemap fetch timed out`이 더는 없는지(T-23).
 - 계측 2차(다음 nightly): Rii i4+로 입력창에서 Enter, Ctrl+Enter를 각각 누른 뒤 로그 저장 → `I/Key preIme/postIme` 줄과 `[SendKey] keydown/beforeinput` 줄로 위 판독표 적용.

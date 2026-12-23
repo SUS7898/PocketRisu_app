@@ -237,6 +237,20 @@
 - 해결: `.\gradlew.bat :app:mergeDebugResources :app:processDebugResources --rerun-tasks` 로 자원 단계를 새로 돌린다. 되풀이되면 `app/build` 를 지우고 다시 빌드.
 - 참고: aapt2 를 직접 돌리면(`aapt2 compile --dir …`) 한글 경로를 못 연다 — 이 저장소에서는 Gradle 로만 확인한다.
 
+## T-25. 답변이 오거나 삽화가 들어가면 화면이 엉뚱한 위치로 감
+- 발생: 2026-12-23 사용자 보고. "새 메시지로 자동 이동"이 켜져 있을 때 위쪽으로 이동한다고 함.
+- 원인: ① PocketRisu가 마지막 메시지가 조금만 보여도 "맨 아래"로 판정해, 긴 답변의 중간을 읽고 있어도 새 답변 첫머리로 옮긴다. ② 본문이 바뀌면 메시지 DOM을 새로 만들어 브라우저가 스크롤 기준을 잃는다. ③ 맨 아래에 있으면 답변의 끝이 고정돼, 삽화가 들어간 만큼 읽던 글이 위로 밀린다.
+- 해결: 패치 080. 맨 아래에서 150px 안일 때만 이동하고, 목록이 바뀌면 읽던 문단을 제자리에 둔다. 맨 아래에서도 이미 있던 답변의 내용만 바뀌면 똑같이 한다. 설계와 실측은 `PERF-PHASE1.md` §1.
+- 비슷한 코드를 쓸 때 주의: `ResizeObserver` 콜백 안에서 관찰 중인 요소의 크기를 바꾸면 브라우저가 화면 오류 이벤트(`ResizeObserver loop completed…`)를 내고, PocketRisu가 "null" 오류 창으로 화면을 막는다. 크기 변경은 `requestAnimationFrame`으로 미룬다.
+- 확인 못 한 것: 실제 Lightboard 리롤, 실기기. "채팅 맨 위로 간다"는 현상은 재현하지 못했다. 다시 생기면 그 직전에 한 동작과 로그가 필요하다.
+
+## T-26. 캐릭터를 열기만 해도 서버가 전체 저장을 함
+- 발생: 2026-12-23, 큰 캐릭터를 열 때 느린 이유를 조사하다 발견.
+- 원인: `characterFormatUpdate`가 `updateInteraction` 옵션을 무시하고 항상 `lastInteraction`을 바꾼다. 열 때마다 채팅 저장과 DB 패치가 나가고, 서버가 전체 DB를 다시 기록한다. 모듈 160개·에셋 53만 개 합성 DB에서 PC 서버도 0.7~3초 멈췄다.
+- 해결: 패치 090. 열 때는 시각을 바꾸지 않는다. "최근 대화"는 연 순서가 아니라 대화한 순서가 된다.
+- 확인: 메시지를 보내지 않고 캐릭터만 바꿨을 때 `POST chat-content save` 줄이 없어야 한다. `POST patch`는 빈 요청으로 한 번 나갈 수 있다.
+- 시험할 때 주의: 합성 DB에 `botPresets`가 없으면 첫 저장에서 409(`expected=0`)와 전체 쓰기가 한 번 나온다. 패치와 무관하다.
+
 ## T-8. 자체 업데이트가 `INSTALL_FAILED_ABORTED: Self update is blocked by unknown source package`로 실패
 - 발생: 2026-10-16 14:58, S26 Ultra(One UI, Android 17), dev.2 → dev.4 첫 시도. 두 번째 시도는 성공.
 - 원인: `SessionParams.setRequireUserAction(USER_ACTION_NOT_REQUIRED)`를 요청하면 One UI가 "알 수 없는 출처" 패키지의 자체 업데이트를 세션 단계에서 거부함(사용자 확인 창이 뜬 뒤 0.8초 만에 ABORTED).

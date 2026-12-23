@@ -1,0 +1,32 @@
+diff --git a/src/ts/characters.ts b/src/ts/characters.ts
+index b783609..c983356 100644
+--- a/src/ts/characters.ts
++++ b/src/ts/characters.ts
+@@ -580,6 +580,7 @@ export function characterFormatUpdate(indexOrCharacter:number|character, arg:{
+         INTONATION_SCALE: 1,
+         VOLUME_SCALE: 1
+     }
++    const migrated = !!cha.postHistoryInstructions // [PocketRisuApp 090]
+     if(cha.postHistoryInstructions){
+         cha.chats[cha.chatPage].note += "\n" + cha.postHistoryInstructions
+         cha.chats[cha.chatPage].note = cha.chats[cha.chatPage].note.trim()
+@@ -610,7 +611,9 @@ export function characterFormatUpdate(indexOrCharacter:number|character, arg:{
+     if(checkNullish(cha.customscript)){
+         cha.customscript = []
+     }
+-    cha.lastInteraction = Date.now()
++    // [PocketRisuApp 090] The option used to be ignored: merely opening a character changed the DB.
++    // (Except when the migration above moved text into the chat: that has to be saved.)
++    if(arg.updateInteraction !== false || migrated) cha.lastInteraction = Date.now()
+     if(typeof(indexOrCharacter) === 'number'){
+         setCharacterByIndex(indexOrCharacter, cha)
+     }
+@@ -804,7 +807,7 @@ export function changeChar(index: number, arg:{
+     reseter();
+     chatDeselected.set(false)
+     characterFormatUpdate(index, {
+-      updateInteraction: true,
++      updateInteraction: false, // [PocketRisuApp 090] sending a message updates it (process/index)
+     });
+     selectedCharID.set(index);
+ 
