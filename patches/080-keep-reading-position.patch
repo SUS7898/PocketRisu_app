@@ -1,15 +1,19 @@
 diff --git a/src/lib/ChatScreens/Chats.svelte b/src/lib/ChatScreens/Chats.svelte
-index 0ded595..d0f5b08 100644
+index 0ded595..6e21345 100644
 --- a/src/lib/ChatScreens/Chats.svelte
 +++ b/src/lib/ChatScreens/Chats.svelte
-@@ -1,6 +1,6 @@
+@@ -1,9 +1,9 @@
  <script lang="ts">
      import type { character, Message, StreamingDisplayOptimizationMode } from 'src/ts/storage/database.svelte';
 -    import { mount, onDestroy, unmount } from 'svelte';
 +    import { mount, onDestroy, onMount, unmount } from 'svelte';
      import Chat from './Chat.svelte';
      import { getCharImage } from 'src/ts/characters';
-     import { createSimpleCharacter, DBState, selectedCharID, ReloadChatPointer } from 'src/ts/stores.svelte';
+-    import { createSimpleCharacter, DBState, selectedCharID, ReloadChatPointer } from 'src/ts/stores.svelte';
++    import { createSimpleCharacter, DBState, selectedCharID, ReloadChatPointer, ReloadGUIPointer } from 'src/ts/stores.svelte';
+     import { chatFoldedStateMessageIndex } from 'src/ts/globalApi.svelte';
+     import { get } from 'svelte/store';
+     import { scrollWithinContainer } from './scrollWithin';
 @@ -219,14 +219,16 @@
          mountInstances.clear();
      })
@@ -30,7 +34,7 @@ index 0ded595..d0f5b08 100644
      }
  
      function scrollLatestIntoChatScreen() {
-@@ -243,15 +245,169 @@
+@@ -243,15 +245,228 @@
          scrollLatestIntoChatScreen();
      }
  
@@ -42,11 +46,14 @@ index 0ded595..d0f5b08 100644
 +    let activeHold: { point: HoldPoint, message: HTMLElement, fromBottom: () => boolean, track: () => void, end: () => void } | null = null;
 +    let lastInputAt = 0; // any press, wheel or key: cancels a pending auto-scroll
 +    let wasStreaming = false;
-+    let previousLast: { id?: string, swipe: string } | null = null;
++    let previousLast: { id?: string, data: string, swipes?: number, swipe: string } | null = null;
 +    let restingTop: number | null = null; // where a hold that began at the bottom left the view
 +
 +    const messageAt = (idx: string) => (Array.from(chatBody.children) as HTMLElement[]).find(e => e.querySelector(`[data-chat-index="${idx}"]`));
 +    const textBlocks = (root: Element) => Array.from(root.querySelectorAll<HTMLElement>('p,li,pre,blockquote,h1,h2,h3,h4,h5,h6'));
++
++    const isStreaming = () => !!currentCharacter.chats?.[currentCharacter.chatPage]?.isStreaming;
++    const isTyping = () => !DBState.db.fixedChatTextarea && document.activeElement?.tagName === 'TEXTAREA';
 +
 +    function captureHold(): HoldPoint | null {
 +        const sc = chatBody?.parentElement;
@@ -83,22 +90,32 @@ index 0ded595..d0f5b08 100644
 +    // Keep the old height until the text is there, so the view doesn't collapse.
 +    // Released in a later frame: resizing inside a ResizeObserver callback raises a window error event,
 +    // which PocketRisu shows as a blocking dialog.
-+    function keepHeight(m: HTMLElement, height: number) {
++    // Only the latest call for a message counts: a release already scheduled must not undo a newer hold.
++    const heightHolds = new WeakMap<HTMLElement, () => void>();
++    // aboutToRedraw: the text is still there, but will be emptied and filled in again.
++    function keepHeight(m: HTMLElement, height: number, aboutToRedraw = false) {
 +        const text = textOf(m);
-+        if(isFilled(text)) return;
++        if(!text || (!aboutToRedraw && isFilled(text))) return;
++        heightHolds.get(m)?.();
 +        m.style.minHeight = height + 'px';
-+        const release = () => {
++        let frame = 0;
++        const stop = () => {
 +            observer.disconnect();
 +            clearTimeout(timer);
-+            requestAnimationFrame(() => { m.style.minHeight = ''; });
++            cancelAnimationFrame(frame);
 +        };
++        const release = () => {
++            stop();
++            frame = requestAnimationFrame(() => { m.style.minHeight = ''; });
++        };
++        heightHolds.set(m, stop);
 +        // Not a ResizeObserver: .chattext is an inline span, which never reports a size.
 +        const observer = new MutationObserver(() => { if(isFilled(text)) release(); });
-+        const timer = setTimeout(release, 5000);
++        const timer = setTimeout(release, 15000); // parsing a whole chat can take that long on a tablet
 +        observer.observe(text, { childList: true, subtree: true, characterData: true });
 +    }
 +
-+    function applyHold(point: HoldPoint, remounted: boolean, fromBottom: boolean) {
++    function applyHold(point: HoldPoint, fromBottom: boolean) {
 +        activeHold?.end();
 +        const sc = chatBody.parentElement;
 +        const m = messageAt(point.idx);
@@ -135,20 +152,59 @@ index 0ded595..d0f5b08 100644
 +            sc.style.overflowAnchor = '';
 +            if(activeHold?.end === end) activeHold = null;
 +        };
-+        const timer = setTimeout(end, 5000); // long enough for a slow tablet to render a long message
++        // 5s is long enough for a slow tablet to lay out a long message, but new illustrations can take longer to load.
++        let waits = 0;
++        const loading = () => {
++            const view = sc.getBoundingClientRect();
++            const messages = Array.from(chatBody.children); // newest first: only this one and those below push the text
++            return messages.slice(0, messages.indexOf(m) + 1).some(e => !isFilled(textOf(e))
++                || Array.from(e.querySelectorAll('img')).some(i => !i.complete)
++                // Inlays not turned into an <img> yet; those further away stay so until scrolled to.
++                || Array.from(e.querySelectorAll('[data-inlay-id]')).some(i => {
++                    const r = i.getBoundingClientRect();
++                    return r.top < view.bottom + 200 && r.bottom > view.top - 200;
++                }));
++        };
++        const settle = () => { if(loading() && ++waits < 6) timer = setTimeout(settle, 5000); else end(); };
++        let timer = setTimeout(settle, 5000);
 +        activeHold = { point, message: m, fromBottom: () => fromBottom, track, end };
 +        sc.style.overflowAnchor = 'none';
-+        if(remounted) keepHeight(m, point.height);
 +        place();
 +        sc.addEventListener('scroll', track, { passive: true });
 +        observer.observe(chatBody); // any message: a new reply below pushes the text up as it renders
 +    }
 +
++    // A script that changed a variable (Lightboard does when its illustrations are done) redraws the
++    // body of every message at once. The message elements stay, so the $effect below sees no change, yet
++    // all text is gone for a moment: the chat collapses and the view ends up at the top or the bottom.
++    // Store subscribers run before the DOM is touched, so remember the position and heights here.
++    function holdThroughRedraw() {
++        const sc = chatBody?.parentElement;
++        if(!sc || getCurrentChatRoomId() !== previousChatRoomId) return;
++        const greeting = sc.querySelector<HTMLElement>('[data-chat-index="-1"]');
++        const all = [...Array.from(chatBody.children) as HTMLElement[], ...(greeting ? [greeting] : [])];
++        activeHold?.track();
++        // The new text of a reply (with illustrations) comes right after this, when everything is already
++        // empty. So decide here, also at the bottom, unless the view should follow the end of the chat.
++        const atBottom = checkIfAtBottom();
++        const waitingForReply = messages[messages.length - 1]?.role === 'user';
++        const follow = atBottom && (waitingForReply || isStreaming() || isTyping() || !isFilled(textOf(chatBody.firstElementChild)));
++        const fromBottom = activeHold?.fromBottom() ?? atBottom;
++        const point = activeHold?.point ?? (follow ? null : captureHold());
++        const heights = all.map(m => m.offsetHeight);
++        all.forEach((m, i) => keepHeight(m, heights[i], true));
++        if(point) applyHold(point, fromBottom);
++    }
++
 +    onMount(() => {
++        let subscribed = false; // the first call comes right away, with the current value
++        const unsubscribe = ReloadGUIPointer.subscribe(() => { if(subscribed) holdThroughRedraw(); });
++        subscribed = true;
 +        const input = () => { lastInputAt = Date.now(); };
 +        const events = ['pointerdown', 'wheel', 'keydown'];
 +        events.forEach(e => document.addEventListener(e, input, { passive: true, capture: true }));
 +        return () => {
++            unsubscribe();
 +            events.forEach(e => document.removeEventListener(e, input, { capture: true }));
 +            activeHold?.end();
 +        };
@@ -172,14 +228,15 @@ index 0ded595..d0f5b08 100644
 +        // At the bottom, stay there while text streams in (and for its final render), a message is added,
 +        // another swipe is shown, the reply is not rendered yet, or the input box is in use and would scroll away. Otherwise an existing
 +        // message changed, e.g. illustrations went into a finished reply: keep the text where it is.
-+        const streaming = !!currentCharacter.chats?.[currentCharacter.chatPage]?.isStreaming;
++        const streaming = isStreaming();
 +        const swipe = `${last?.swipeId}/${last?.swipes?.length}`;
-+        const swiped = !!last && previousLast?.id === last.chatId && previousLast?.swipe !== swipe;
-+        const typing = !DBState.db.fixedChatTextarea && document.activeElement?.tagName === 'TEXTAREA';
++        // A reroll attaches its first swipes after the illustrations went in: the shown text is the same.
++        const swiped = !!last && previousLast?.id === last.chatId && !!previousLast?.swipes
++            && previousLast.swipe !== swipe && previousLast.data !== last.data;
 +        const unrendered = !activeHold && !isFilled(textOf(chatBody.firstElementChild));
-+        const stayAtBottom = wasAtBottom && (added || streaming || wasStreaming || swiped || unrendered || typing);
++        const stayAtBottom = wasAtBottom && (added || streaming || wasStreaming || swiped || unrendered || isTyping());
 +        wasStreaming = streaming;
-+        previousLast = last ? { id: last.chatId, swipe } : null;
++        previousLast = last ? { id: last.chatId, data: last.data, swipes: last.swipes?.length, swipe } : null;
 +        const noHold = stayAtBottom || currentChatRoomId !== previousChatRoomId;
 +        if(noHold) {
 +            activeHold?.end();
@@ -188,20 +245,26 @@ index 0ded595..d0f5b08 100644
 +        // Replaced again before the last hold settled: keep the original point, not a mid-render one.
 +        activeHold?.track();
 +        const hold = noHold ? null
-+            : activeHold ? { ...activeHold.point, height: Math.max(activeHold.point.height, activeHold.message.offsetHeight) }
++            : activeHold ? { ...activeHold.point, height: activeHold.message.offsetHeight }
 +            : captureHold();
-+        const before = hold ? Array.from(chatBody.children) : [];
-+        const heldElement = hold ? messageAt(hold.idx) : null;
++        const indexOf = (m: Element) => m.querySelector('[data-chat-index]')?.getAttribute('data-chat-index');
++        const before = hold ? Array.from(chatBody.children) as HTMLElement[] : [];
++        const heights = new Map(before.map(m => [indexOf(m), m.offsetHeight]));
          updateChatBody()
 +        if(hold && (before.length !== chatBody.children.length || before.some(e => !e.isConnected))) {
-+            applyHold(hold, !heldElement?.isConnected, activeHold?.fromBottom() ?? wasAtBottom);
++            // Not just the held message: a reply below it collapsing would leave nothing to scroll.
++            for(const m of Array.from(chatBody.children) as HTMLElement[]) {
++                const height = before.includes(m) ? undefined : heights.get(indexOf(m));
++                if(height) keepHeight(m, height);
++            }
++            applyHold(hold, activeHold?.fromBottom() ?? wasAtBottom);
 +        }
  
 -        const currentChatRoomId = getCurrentChatRoomId();
          const isSameChat = currentChatRoomId === previousChatRoomId;
  
          // Only auto-scroll if it's the same chat and new messages were added
-@@ -259,7 +415,14 @@
+@@ -259,7 +474,14 @@
              const lastMsg = messages[messages.length - 1];
              if(lastMsg && lastMsg.role === 'char' && DBState.db.autoScrollToNewMessage){
                  if(wasAtBottom || DBState.db.alwaysScrollToNewMessage){
