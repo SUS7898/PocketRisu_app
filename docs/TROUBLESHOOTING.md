@@ -258,6 +258,7 @@
 - 해결: 패치 090. 열 때는 시각을 바꾸지 않는다. "최근 대화"는 연 순서가 아니라 대화한 순서가 된다.
 - 확인: 메시지를 보내지 않고 캐릭터만 바꿨을 때 `POST chat-content save` 줄이 없어야 한다. `POST patch`는 빈 요청으로 한 번 나갈 수 있다.
 - 시험할 때 주의: 합성 DB에 `botPresets`가 없으면 첫 저장에서 409(`expected=0`)와 전체 쓰기가 한 번 나온다. 패치와 무관하다.
+- v1.20.0부터: 원본은 열 때 `lastInteraction` 대신 `nodeOnlyLastOpenedAt`을 저장한다. 패치 090은 이제 이 저장을 막는다.
 
 ## T-8. 자체 업데이트가 `INSTALL_FAILED_ABORTED: Self update is blocked by unknown source package`로 실패
 - 발생: 2026-10-16 14:58, S26 Ultra(One UI, Android 17), dev.2 → dev.4 첫 시도. 두 번째 시도는 성공.

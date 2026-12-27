@@ -86,7 +86,7 @@ gh api "repos/PocketRisu/PocketRisu/compare/v1.14.0...v1.15.0" \
 PocketRisu 릴리스 공지
  → (앱 저장소) 호환 확인/릴리스   ← 이 문서 §1~§3
  → 태블릿에서 앱 업데이트
- → NAS docker compose pull
+ → NAS docker compose pull (서버가 다 열린 뒤에 앱을 켠다. 응답이 6초 넘게 없으면 저장된 옛 버전으로 판단해 서버 UI로 뜨고, 앱을 완전히 껐다 켜야 돌아온다)
  → 앱 실행 → 진단 화면에서 서버 버전·E 로그 확인
 ```
 
@@ -95,8 +95,9 @@ PocketRisu 릴리스 공지
 ### 패치 080·090을 다시 맞출 때 (2026-12-24)
 - 080은 `Chats.svelte`가 메시지를 새로 만드는 방식(`updateChatBody`, `x-hashed`)과 `flex-col-reverse`, `data-chat-index`에 기댄다. 이 중 하나가 바뀌면 적용은 돼도 동작이 틀릴 수 있으니, 중간을 읽는 중에 새 답변과 삽화를 넣어 본다.
 - 080은 `ReloadGUIPointer`가 올라가면 `Chat.svelte`의 `{#key}`가 본문을 비웠다 채운다는 것에도 기댄다(T-27). 이 방식이 바뀌면 `holdThroughRedraw()`를 다시 본다.
+- v1.20.0부터 `Chats.svelte`의 해시에 `isStreaming`이 들어가, 답변이 끝나는 순간 마지막 메시지를 새로 만든다. 080 시험에 "맨 아래에서 생성이 끝날 때"를 꼭 넣는다.
 - 080은 upstream이 스크롤 위치 유지를 직접 고치면 뺀다. 둘이 같이 움직이면 두 번 보정된다.
-- 090은 upstream이 `updateInteraction`을 따르게 되면 `changeChar` 쪽 한 줄만 남긴다. 메시지를 보낼 때 `lastInteraction`을 바꾸는 코드(`process/index.svelte.ts`)가 남아 있는지도 확인한다.
+- 090은 v1.20.0에서 upstream이 `updateInteraction`을 따르게 되어 줄었다. 이제 막는 값은 `lastInteraction`이 아니라 `nodeOnlyLastOpenedAt`(최근 목록 정렬에만 쓰임)이다. 이 값을 다른 기능이 쓰기 시작하면 다시 본다. 메시지를 보낼 때 `lastInteraction`을 바꾸는 코드(`process/index.svelte.ts`)가 남아 있는지도 확인한다.
 
 ## 5. 검증 이력
 
@@ -110,3 +111,4 @@ PocketRisu 릴리스 공지
 | 1.16.1 | (건너뜀) | 핫픽스. 계약 파일 변경 없음 | 앱 미갱신 — 이때 서버만 올라가 server-ui 폴백으로 운영됨 → §2b 게이트 완화의 계기 | 2026-11-02 |
 | 1.17.0 | 다음 nightly | `server.cjs` +161(Proton Drive 가져오기, `/proxy2` 응답 `Cache-Control: private, no-store`, `/api/session/claim` 추가), `globalApi.svelte.ts` +90, `nodeStorage.ts` +38. C1~C14 대조: 앱이 쓰는 경로·헤더 변경 없음(`/api/asset`의 캐시 헤더는 그대로 — 바뀐 건 `/proxy2`). `SafeMutationObserver` 콜백 버그 수정(플러그인 영향) | `upstream.lock` v1.17.0, `VERIFIED_SERVER_VERSIONS` += 1.16.1, 1.17.0. 패치 6개 그대로 적용. 자동화를 PR → 직접 커밋+dispatch로, 게이트 완화(§2b) | 2026-11-02 |
 | 1.18.0 | 다음 nightly | 계약 파일 변경 있음: `server.cjs` +109(쓰기 권한 탭을 재시작 뒤에도 기억하는 `createSessionLock` 옵션 — 경로·헤더·주입 전역 변화 없음), `nodeStorage.ts` +127(자동 저장 요청에 응답 기한 `SAVE_RESPONSE_BASE_MS` 120초 + 업로드 여유·본문 무응답 60초 추가 — 패치 010·040이 건드리는 상수·함수와 겹치지 않음), `risuSave.ts` +73(블록 타입 추가 없음), `parser.svelte.ts` +5(`rel` 속성·`ownerDocument`), `scriptings.ts` +50(Lua `generateImage` 인레이 이름). C1~C14 대조: 앱이 쓰는 경로·헤더·`__NODE__`/`__PATCH_SYNC__` 변경 없음. 패치 010~070 그대로 적용(`git apply --check`) | upstream-sync 봇이 `upstream.lock`·`VERIFIED_SERVER_VERSIONS` 갱신(388e952). 같은 날 패치 050 보강(MutationObserver 5초), `.map` 즉시 404, 이미지 실패 로그 | 2026-11-26 |
+| 1.20.0 | 다음 nightly | `server.cjs`가 크게 바뀜(백업 복원, 인증 검사 강화). C1~C14 대조: 앱이 쓰는 경로·쿠키·주입 전역은 그대로. C4: 그림 주소에 `?v=<버전>`이 붙을 수 있고(백업 복원 뒤), 캐시 헤더가 `public`→`private`, `assets/`·`inlay/`·`inlay_thumb/` 밖의 키는 403. 앱은 경로만 보므로 영향 없음. C7: 새 블록 타입 없음. 예약만 돼 있던 `KV = 12`를 서버 저장 파일과 백업에는 보존하지만 `/api/read`에는 넣지 않는다 | **패치 060·090 리베이스**(나머지 7개는 그대로 적용). `upstream.lock` v1.20.0, `VERIFIED_SERVER_VERSIONS` 추가 | 2026-12-27 |
