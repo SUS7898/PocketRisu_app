@@ -34,7 +34,7 @@ sealed class UiMode {
 
         /**
          * `1.16.0` vs `1.16.2` → true; `1.16.x` vs `1.17.0` → false. Upstream ships hotfixes
-         * (x.y.Z) several times a month and they have not touched the API contract so far
+         * (x.y.Z) several times a month and none has changed a path or header the app relies on
          * (docs/UPSTREAM-UPDATE.md §5), so a bundle one patch level behind keeps working. Minor
          * bumps still require a matching bundle. The repeated-failure fallback stays as the net.
          */

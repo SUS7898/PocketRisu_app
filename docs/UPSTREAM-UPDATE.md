@@ -54,7 +54,7 @@ gh api "repos/PocketRisu/PocketRisu/compare/v1.14.0...v1.15.0" \
 1. PocketRisu 최신 릴리스 태그가 `upstream.lock`보다 새로우면 그 태그로 `scripts/build-frontend.sh`(패치 적용 + 번들 빌드)를 시도한다.
 2. 성공 → `upstream.lock`과 `VERIFIED_SERVER_VERSIONS`를 올려 **`main`에 바로 커밋**하고(`upstream: PocketRisu vX.Y.Z`, 본문에 계약 파일 diff 요약), `ci.yml`을 `workflow_dispatch`로 실행해 nightly APK를 만든다. 2026-11-02부터 — 그 전에는 PR을 열었는데, `GITHUB_TOKEN`이 만든 PR·푸시는 다른 워크플로를 트리거하지 못해(GitHub 규칙; 예외는 `workflow_dispatch`뿐) 자동 머지와 nightly가 이어지지 않았고, 저장소 설정상 PR 생성 자체도 막혀 있었다.
 3. 실패 → 이슈 `upstream vX.Y.Z: 번들 빌드/패치 실패 — 리베이스 필요`. 이때만 사람이 patches/를 리베이스한다.
-4. 사람이 할 일: 태블릿에서 업데이트 알림 탭. §2 체크리스트는 **마이너 릴리스**(x.Y.0)에서만 돌려보면 된다 — 핫픽스는 §5 이력상 계약을 건드린 적이 없고, 앱도 핫픽스 차이는 번들 모드를 유지한다(§2b).
+4. 사람이 할 일: 태블릿에서 업데이트 알림 탭. §2 체크리스트는 **마이너 릴리스**(x.Y.0)에서 돌려본다. 핫픽스는 자동 커밋 본문의 계약 파일 diff를 보고, 변경이 있으면 돌려본다(1.20.1이 `server.cjs`·`parser.svelte.ts`를 바꾼 첫 핫픽스다). 앱은 핫픽스 차이에서 번들 모드를 유지한다(§2b).
 
 번들 버전 ≠ 서버 버전이면 앱이 서버 UI로 자동 폴백하므로, nightly가 늦어도 앱은 멈추지 않는다 — 번들 모드만 꺼진다.
 
@@ -69,7 +69,7 @@ gh api "repos/PocketRisu/PocketRisu/compare/v1.14.0...v1.15.0" \
 
 ## 2b. 버전 게이트 (`UiMode.decide`)
 
-번들 모드는 서버 버전 == 번들 버전일 때 켜진다. 2026-11-02부터 설정 **"서버가 핫픽스 버전만 앞서도 내장 UI 유지"**(기본 켜짐)가 있으면 `major.minor`만 비교한다(`UiMode.sameMinor`): 서버 1.16.2 / 번들 1.16.0은 번들 모드, 1.17.0은 server-ui. 근거는 §5 — 핫픽스(1.15.1, 1.15.2, 1.16.1)가 계약 파일을 바꾼 적이 없음. 잘못 판단해도 2회 연속 실패 시 그 번들 버전을 끄는 폴백이 그대로 작동한다.
+번들 모드는 서버 버전 == 번들 버전일 때 켜진다. 2026-11-02부터 설정 **"서버가 핫픽스 버전만 앞서도 내장 UI 유지"**(기본 켜짐)가 있으면 `major.minor`만 비교한다(`UiMode.sameMinor`): 서버 1.16.2 / 번들 1.16.0은 번들 모드, 1.17.0은 server-ui. 근거는 §5 — 핫픽스 1.15.1, 1.15.2, 1.16.1은 계약 파일을 바꾸지 않았고, 1.20.1은 바꿨지만 앱이 쓰는 경로·헤더는 그대로다. 잘못 판단해도 2회 연속 실패 시 그 번들 버전을 끄는 폴백이 그대로 작동한다.
 
 ## 3. 앱을 고쳐야 할 때
 
@@ -112,3 +112,4 @@ PocketRisu 릴리스 공지
 | 1.17.0 | 다음 nightly | `server.cjs` +161(Proton Drive 가져오기, `/proxy2` 응답 `Cache-Control: private, no-store`, `/api/session/claim` 추가), `globalApi.svelte.ts` +90, `nodeStorage.ts` +38. C1~C14 대조: 앱이 쓰는 경로·헤더 변경 없음(`/api/asset`의 캐시 헤더는 그대로 — 바뀐 건 `/proxy2`). `SafeMutationObserver` 콜백 버그 수정(플러그인 영향) | `upstream.lock` v1.17.0, `VERIFIED_SERVER_VERSIONS` += 1.16.1, 1.17.0. 패치 6개 그대로 적용. 자동화를 PR → 직접 커밋+dispatch로, 게이트 완화(§2b) | 2026-11-02 |
 | 1.18.0 | 다음 nightly | 계약 파일 변경 있음: `server.cjs` +109(쓰기 권한 탭을 재시작 뒤에도 기억하는 `createSessionLock` 옵션 — 경로·헤더·주입 전역 변화 없음), `nodeStorage.ts` +127(자동 저장 요청에 응답 기한 `SAVE_RESPONSE_BASE_MS` 120초 + 업로드 여유·본문 무응답 60초 추가 — 패치 010·040이 건드리는 상수·함수와 겹치지 않음), `risuSave.ts` +73(블록 타입 추가 없음), `parser.svelte.ts` +5(`rel` 속성·`ownerDocument`), `scriptings.ts` +50(Lua `generateImage` 인레이 이름). C1~C14 대조: 앱이 쓰는 경로·헤더·`__NODE__`/`__PATCH_SYNC__` 변경 없음. 패치 010~070 그대로 적용(`git apply --check`) | upstream-sync 봇이 `upstream.lock`·`VERIFIED_SERVER_VERSIONS` 갱신(388e952). 같은 날 패치 050 보강(MutationObserver 5초), `.map` 즉시 404, 이미지 실패 로그 | 2026-11-26 |
 | 1.20.0 | 다음 nightly | `server.cjs`가 크게 바뀜(백업 복원, 인증 검사 강화). C1~C14 대조: 앱이 쓰는 경로·쿠키·주입 전역은 그대로. C4: 그림 주소에 `?v=<버전>`이 붙을 수 있고(백업 복원 뒤), 캐시 헤더가 `public`→`private`, `assets/`·`inlay/`·`inlay_thumb/` 밖의 키는 403. 앱은 경로만 보므로 영향 없음. C7: 새 블록 타입 없음. 예약만 돼 있던 `KV = 12`를 서버 저장 파일과 백업에는 보존하지만 `/api/read`에는 넣지 않는다 | **패치 060·090 리베이스**(나머지 7개는 그대로 적용). `upstream.lock` v1.20.0, `VERIFIED_SERVER_VERSIONS` 추가 | 2026-12-27 |
+| 1.20.1 | 다음 nightly | 핫픽스지만 기능이 들어왔다. `parser.svelte.ts`: CBS를 RapidCBS(`@panpka/rapidcbs`, wasm 483KB)로 처리하고, 불러오지 못하면 구버전 파서로 돌아간다. `server.cjs`: `/logo2.png` 경로 하나 추가(RapidCBS가 `{{risu}}`에 쓰는 그림, 번들에 없어 서버에서 받는다). 캐릭터 온보딩 화면 추가. 새 저장 필드: `useLegacyCBS`, 채팅의 `onboardingDone`, `onboarding`의 `fullCustomHTML`·`floatingButtonHTML`. C1~C14 대조: 앱이 쓰는 경로·헤더·주입 전역 변화 없음. 앱만 1.20.1이고 서버가 1.20.0이면 `{{risu}}` 그림이 깨진다(서버를 올리면 풀림) | `upstream.lock` v1.20.1, `VERIFIED_SERVER_VERSIONS` 추가. 패치 9개 그대로 적용 | 2026-12-28 |
